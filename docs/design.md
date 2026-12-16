@@ -45,6 +45,10 @@ Diagram: [architecture.md](architecture.md). Decisions: [adr/](adr/) (the first 
 
 Kafka partition key: `work_order_id` (the events of one work order must be processed in order). Delivery: at-least-once + idempotency; the offset is committed after the database write.
 
+`ingest` confirms an MQTT message only after Kafka has stored the event. It handles one message at a time, which keeps the order but limits the speed. While `ingest` is stopped or Kafka is down, Mosquitto keeps up to 100,000 messages in memory. A restart of Mosquitto loses them.
+
+Docker Compose is for daily development. Kubernetes comes later, when `ingest`, `processor` and `api` work.
+
 ## Out of scope
 User login and permissions, production planning, integration with a real ERP, a separate web interface (Grafana and a simple SSE page are enough).
 
@@ -52,7 +56,6 @@ User login and permissions, production planning, integration with a real ERP, a 
 PostgreSQL (`pgx`, `goose`), Prometheus `/metrics`, Grafana, OpenTelemetry traces, Docker Compose (one command), Kubernetes manifests (smoke test in CI with kind), `go test` + integration tests with testcontainers-go, `-race`, GitHub Actions (tests + golangci-lint), k6 load test, chaos scenarios.
 
 ## Open decisions
-- Kafka itself or the Kafka-compatible Redpanda in Compose (RabbitMQ is rejected, see ADR 1).
-- MQTT broker: Mosquitto or another one.
+- MQTT broker: Mosquitto or another one. If Mosquitto stays: must it save its messages to disk?
 - Data model (tables).
 - Repository and folder structure.
