@@ -1,0 +1,16 @@
+# Built programs
+/bin/
+/ingest
+/plc-sim
+*.test
+*.out
+
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+
+# Editor and system files
+.DS_Store
+.idea/
+.vscode/
