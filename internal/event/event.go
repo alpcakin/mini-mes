@@ -19,6 +19,12 @@ type Event struct {
 	OccurredAt  time.Time `json:"occurred_at"`
 }
 
+// KafkaTopic is the Kafka topic that holds all station events.
+const KafkaTopic = "station-events"
+
+// StationFinalTest is the last station of the line.
+const StationFinalTest = "final_test"
+
 // TypeFinished means that the station finished its work on a product.
 const TypeFinished = "finished"
 

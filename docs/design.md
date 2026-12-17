@@ -47,7 +47,18 @@ Kafka partition key: `work_order_id` (the events of one work order must be proce
 
 `ingest` confirms an MQTT message only after Kafka has stored the event. It handles one message at a time, which keeps the order but limits the speed. While `ingest` is stopped or Kafka is down, Mosquitto keeps up to 100,000 messages in memory. A restart of Mosquitto loses them.
 
+`processor` saves an event and updates its product in one database transaction. Then it saves its position in Kafka. If the database is down, it waits and tries again. It skips an event that can never be applied and prints its position in Kafka.
+
 Docker Compose is for daily development. Kubernetes comes later, when `ingest`, `processor` and `api` work.
+
+## Data model
+Tables are in [internal/store/migrations](../internal/store/migrations/). `processor` creates and updates them when it starts.
+
+- `work_orders`: one row for each order. The first event of an unknown order creates it, with an empty quantity, because the ERP connection does not exist yet.
+- `products`: the current station and state (`on_line`, `finished`, `scrap`) of each module or pack.
+- `events`: the history. `event_id` is the primary key, so a repeated event counts once.
+
+Not built yet: the station order check, rework and scrap, cell lots, the modules inside a pack, and the dead-letter topic for rejected events.
 
 ## Out of scope
 User login and permissions, production planning, integration with a real ERP, a separate web interface (Grafana and a simple SSE page are enough).
@@ -57,5 +68,5 @@ PostgreSQL (`pgx`, `goose`), Prometheus `/metrics`, Grafana, OpenTelemetry trace
 
 ## Open decisions
 - MQTT broker: Mosquitto or another one. If Mosquitto stays: must it save its messages to disk?
-- Data model (tables).
+- Data model: tables for cell lots and for the modules inside a pack.
 - Repository and folder structure.

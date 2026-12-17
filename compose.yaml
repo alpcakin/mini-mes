@@ -53,5 +53,24 @@ services:
       - --partitions=3
       - --replication-factor=1
 
+  postgres:
+    image: postgres:18-alpine
+    ports:
+      # Reachable from this computer only.
+      - "127.0.0.1:5432:5432"
+    environment:
+      # Local development only.
+      POSTGRES_USER: mes
+      POSTGRES_PASSWORD: mes
+      POSTGRES_DB: mes
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mes"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
 volumes:
   kafka-data:
+  postgres-data:

@@ -2,6 +2,7 @@
 /bin/
 /ingest
 /plc-sim
+/processor
 *.test
 *.out
 

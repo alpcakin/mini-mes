@@ -19,11 +19,8 @@ import (
 	"github.com/alpcakin/mini-mes/internal/event"
 )
 
-const (
-	// The "+" matches any station name.
-	mqttTopic  = "factory/line1/+/events"
-	kafkaTopic = "station-events"
-)
+// The "+" matches any station name.
+const mqttTopic = "factory/line1/+/events"
 
 func main() {
 	if err := run(); err != nil {
@@ -121,7 +118,7 @@ func (b *bridge) handle(_ mqtt.Client, m mqtt.Message) {
 	}
 
 	err = b.store(&kgo.Record{
-		Topic: kafkaTopic,
+		Topic: event.KafkaTopic,
 		// Kafka keeps the order of events that have the same key.
 		Key:   []byte(e.WorkOrderID),
 		Value: m.Payload(),
