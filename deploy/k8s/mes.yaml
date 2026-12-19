@@ -17,11 +17,17 @@ spec:
           imagePullPolicy: IfNotPresent
           envFrom: [{ configMapRef: { name: mes-config } }]
           ports: [{ containerPort: 9101 }]
+          # The program waits for its database or broker before it serves HTTP.
+          # This gives it 5 minutes; liveness and readiness start after it.
+          startupProbe:
+            httpGet: { path: /livez, port: 9101 }
+            periodSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             httpGet: { path: /healthz, port: 9101 }
             periodSeconds: 5
           livenessProbe:
-            httpGet: { path: /healthz, port: 9101 }
+            httpGet: { path: /livez, port: 9101 }
             periodSeconds: 10
             failureThreshold: 6
           resources:
@@ -49,11 +55,17 @@ spec:
           imagePullPolicy: IfNotPresent
           envFrom: [{ configMapRef: { name: mes-config } }]
           ports: [{ containerPort: 9102 }]
+          # The program waits for its database or broker before it serves HTTP.
+          # This gives it 5 minutes; liveness and readiness start after it.
+          startupProbe:
+            httpGet: { path: /livez, port: 9102 }
+            periodSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             httpGet: { path: /healthz, port: 9102 }
             periodSeconds: 5
           livenessProbe:
-            httpGet: { path: /healthz, port: 9102 }
+            httpGet: { path: /livez, port: 9102 }
             periodSeconds: 10
             failureThreshold: 6
           resources:
@@ -81,11 +93,17 @@ spec:
           imagePullPolicy: IfNotPresent
           envFrom: [{ configMapRef: { name: mes-config } }]
           ports: [{ containerPort: 8080 }]
+          # The program waits for its database or broker before it serves HTTP.
+          # This gives it 5 minutes; liveness and readiness start after it.
+          startupProbe:
+            httpGet: { path: /livez, port: 8080 }
+            periodSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             httpGet: { path: /healthz, port: 8080 }
             periodSeconds: 5
           livenessProbe:
-            httpGet: { path: /healthz, port: 8080 }
+            httpGet: { path: /livez, port: 8080 }
             periodSeconds: 10
             failureThreshold: 6
           resources:

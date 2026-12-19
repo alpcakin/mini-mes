@@ -56,13 +56,21 @@ func run() error {
 	}
 	defer shutdown()
 
-	db, err := openStore(ctx, obs.Env("DATABASE_URL", "postgres://mes:mes@localhost:5432/mes?sslmode=disable"))
+	var db *store.Store
+	err = obs.Retry(ctx, "open database", 10*time.Second, func(ctx context.Context) (err error) {
+		db, err = openStore(ctx, obs.Env("DATABASE_URL", "postgres://mes:mes@localhost:5432/mes?sslmode=disable"))
+		return err
+	})
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
-	kafka, err := connectKafka(ctx, obs.Env("KAFKA_BROKERS", "localhost:9092"))
+	var kafka *kgo.Client
+	err = obs.Retry(ctx, "connect to Kafka", 10*time.Second, func(ctx context.Context) (err error) {
+		kafka, err = connectKafka(ctx, obs.Env("KAFKA_BROKERS", "localhost:9092"))
+		return err
+	})
 	if err != nil {
 		return err
 	}

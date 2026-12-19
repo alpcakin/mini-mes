@@ -62,7 +62,11 @@ func run() error {
 	}
 	defer shutdown()
 
-	kafka, err := connectKafka(ctx, obs.Env("KAFKA_BROKERS", "localhost:9092"))
+	var kafka *kgo.Client
+	err = obs.Retry(ctx, "connect to Kafka", 10*time.Second, func(ctx context.Context) (err error) {
+		kafka, err = connectKafka(ctx, obs.Env("KAFKA_BROKERS", "localhost:9092"))
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -95,8 +99,14 @@ func run() error {
 	// The broker can send kept messages before the subscribe call is finished,
 	// so the handler must be ready before we connect.
 	client.AddRoute(mqttTopic, b.handle)
-	if token := client.Connect(); token.Wait() && token.Error() != nil {
-		return fmt.Errorf("connect to MQTT broker: %w", token.Error())
+	err = obs.Retry(ctx, "connect to MQTT broker", 10*time.Second, func(context.Context) error {
+		if token := client.Connect(); token.Wait() && token.Error() != nil {
+			return fmt.Errorf("connect to MQTT broker: %w", token.Error())
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	defer client.Disconnect(250)
 

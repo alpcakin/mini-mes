@@ -36,9 +36,13 @@ func run() error {
 	}
 	defer shutdown()
 
-	openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	db, err := store.Open(openCtx, obs.Env("DATABASE_URL", "postgres://mes:mes@localhost:5432/mes?sslmode=disable"))
-	cancel()
+	var db *store.Store
+	err = obs.Retry(ctx, "open database", 10*time.Second, func(ctx context.Context) (err error) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		db, err = store.Open(ctx, obs.Env("DATABASE_URL", "postgres://mes:mes@localhost:5432/mes?sslmode=disable"))
+		return err
+	})
 	if err != nil {
 		return err
 	}

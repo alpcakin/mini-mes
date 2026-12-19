@@ -9,7 +9,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -58,9 +57,12 @@ func run() error {
 		AddBroker(obs.Env("MQTT_URL", "tcp://localhost:1883")).
 		SetClientID("plc-sim").
 		SetConnectRetry(true))
+	// With ConnectRetry the client tries again until the broker answers.
 	token := client.Connect()
-	if !token.WaitTimeout(30 * time.Second) {
-		return errors.New("connect to MQTT broker: no answer after 30 s")
+	select {
+	case <-token.Done():
+	case <-ctx.Done():
+		return nil
 	}
 	if err := token.Error(); err != nil {
 		return fmt.Errorf("connect to MQTT broker: %w", err)

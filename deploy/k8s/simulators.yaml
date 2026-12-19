@@ -20,7 +20,7 @@ spec:
             httpGet: { path: /healthz, port: 9104 }
             periodSeconds: 5
           livenessProbe:
-            httpGet: { path: /healthz, port: 9104 }
+            httpGet: { path: /livez, port: 9104 }
             periodSeconds: 10
             failureThreshold: 6
           resources:
@@ -61,7 +61,7 @@ spec:
             httpGet: { path: /healthz, port: 8081 }
             periodSeconds: 5
           livenessProbe:
-            httpGet: { path: /healthz, port: 8081 }
+            httpGet: { path: /livez, port: 8081 }
             periodSeconds: 10
             failureThreshold: 6
           resources:

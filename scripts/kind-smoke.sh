@@ -20,9 +20,29 @@ for app in $APPS; do
 done
 $KIND load docker-image --name "$CLUSTER" $(for app in $APPS; do echo "mini-mes/$app:dev"; done)
 
+# If a step fails, show why: the state, the events and the logs of each pod.
+diagnose() {
+  echo "--- Smoke test failed. Pods:" >&2
+  kubectl -n mini-mes get pods -o wide >&2 || true
+  kubectl -n mini-mes get events --sort-by=.lastTimestamp 2>/dev/null | tail -30 >&2 || true
+  for pod in $(kubectl -n mini-mes get pods -o name 2>/dev/null); do
+    echo "--- Last log lines of $pod:" >&2
+    kubectl -n mini-mes logs "$pod" --all-containers --tail=15 >&2 || true
+  done
+}
+trap 'diagnose' ERR
+
+existed=$(kubectl get namespace mini-mes -o name 2>/dev/null || true)
 kubectl apply -k deploy
-# The image tag stays "dev", so start the pods again to use the new images.
-kubectl -n mini-mes rollout restart deployment
+if [ -n "$existed" ]; then
+  # The image tag stays "dev", so start the pods again to use the new images.
+  kubectl -n mini-mes rollout restart deployment
+fi
+
+# The infrastructure first. Its images are large, so the first pull is slow.
+for set in postgres kafka mosquitto; do
+  kubectl -n mini-mes rollout status "statefulset/$set" --timeout=600s
+done
 kubectl -n mini-mes wait --for=condition=complete job/kafka-topics --timeout=300s
 for app in $APPS; do
   kubectl -n mini-mes rollout status "deployment/$app" --timeout=300s
@@ -43,5 +63,5 @@ for _ in $(seq 1 60); do
 done
 echo "Work order WO-1 is not done after 10 minutes." >&2
 curl -fsS localhost:18080/api/work-orders/WO-1 >&2 || true
-kubectl -n mini-mes get pods >&2
+diagnose
 exit 1

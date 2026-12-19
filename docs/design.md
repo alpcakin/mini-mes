@@ -113,7 +113,8 @@ Tables are in [internal/store/migrations](../internal/store/migrations/). `proce
 ## Observability
 - **Metrics:** each program serves `/metrics` for Prometheus. `api` also reads the production figures (progress, OEE, fault rate, alarms) from the database when Prometheus asks. Grafana shows the dashboard "Mini MES". Prometheus has alert rules in [deploy/prometheus/alerts.yml](../deploy/prometheus/alerts.yml).
 - **Traces:** OpenTelemetry. The trace context goes in the Kafka record headers, so one trace follows an event from `ingest` through `processor` to the WMS. Jaeger shows the traces.
-- **Health:** each program serves `/healthz`. Kubernetes uses it for its probes.
+- **Health:** each program serves `/livez` and `/healthz`. `/livez` answers while the process runs: Kubernetes uses it for the liveness probe, because a restart does not repair a database or a broker that is down. `/healthz` also checks the dependencies: Kubernetes uses it for the readiness probe.
+- **Start order:** Kubernetes has no start order. So a program does not stop when its database or broker is not ready yet: it tries again, with a wait that grows up to 10 seconds. The startup probe gives it 5 minutes.
 
 ## Tests
 - Unit tests: rules, OEE, circuit breaker, WMS client, API handlers, simulators.
