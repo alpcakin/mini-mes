@@ -17,18 +17,34 @@ spec:
     metadata: { labels: { app: mosquitto } }
     spec:
       initContainers:
-        # Copy the config from the ConfigMap into a normal folder, as in
-        # Compose. If the copy fails, its log gives the reason; Mosquitto
-        # itself only says "Unable to open config file".
+        # Mosquitto 2.1 checks the owner of its files, and the ConfigMap
+        # files belong to root. So copy the config into a normal folder and
+        # give it and the data folder to the mosquitto user (1883). The log
+        # shows the owners, in case Mosquitto still refuses a file.
         - name: config
           image: eclipse-mosquitto:2.1.4-alpine
-          command: ["sh", "-c", "cp -L /config-src/mosquitto.conf /mosquitto/config/mosquitto.conf"]
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              cp -L /config-src/mosquitto.conf /mosquitto/config/mosquitto.conf
+              chown -R 1883:1883 /mosquitto/config /mosquitto/data
+              chmod 0600 /mosquitto/config/mosquitto.conf
+              ls -ln /mosquitto/config /mosquitto
           volumeMounts:
             - { name: config-src, mountPath: /config-src, readOnly: true }
             - { name: config, mountPath: /mosquitto/config }
+            - { name: data, mountPath: /mosquitto/data }
       containers:
         - name: mosquitto
           image: eclipse-mosquitto:2.1.4-alpine
+          # Start as the mosquitto user: no change of user at start, no root.
+          securityContext:
+            runAsUser: 1883
+            runAsGroup: 1883
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
           ports: [{ containerPort: 1883 }]
           volumeMounts:
             - { name: config, mountPath: /mosquitto/config }
