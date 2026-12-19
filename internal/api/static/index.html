@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Line 1 · Battery pack line · Mini MES</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='4' width='12' height='8' fill='none' stroke='%23333' stroke-width='1.5'/%3E%3Crect x='13' y='6.5' width='2' height='3' fill='%23333'/%3E%3Crect x='3' y='6' width='5' height='4' fill='%23333'/%3E%3C/svg%3E">
+<!--
+  Screen style: ISA-101 "high-performance HMI".
+  - Normal is grey. Color is only for abnormal states, so an alarm is seen at once.
+  - Red = stopped / scrap / alarm. Amber = warning / rework. Blue = links and selection only.
+  - No external fonts, scripts or CDNs: plant networks are often closed to the internet.
+-->
+<style>
+  :root {
+    --bg: #d4d6d8; --panel: #e6e7e8; --sunk: #dcdedf; --ink: #1d2124; --dim: #5a6166; --faint: #8a9197;
+    --rule: #b3b8bc; --rule-strong: #868d92; --fill: #4a5156; --fill-2: #a3a9ad;
+    --alarm: #c4122f; --alarm-ink: #fff; --warn: #d99a00; --warn-ink: #1d2124; --link: #174b8f;
+    --cond: "DIN Alternate", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    font: 14px/1.35 var(--cond); color: var(--ink); background: var(--bg);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1e2124; --panel: #282c30; --sunk: #222629; --ink: #dfe2e4; --dim: #9aa2a8; --faint: #6c747a;
+            --rule: #3c4247; --rule-strong: #5a6268; --fill: #b9c0c5; --fill-2: #555d63;
+            --alarm: #e0334c; --warn: #e8aa1c; --link: #7fb0ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 0 0 24px; font-variant-numeric: tabular-nums; }
+  a { color: var(--link); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button, input { font: inherit; color: inherit; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .dim { color: var(--dim); }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 0 14px; }
+
+  /* Title bar */
+  .bar { background: #16191b; color: #e2e5e7; border-bottom: 1px solid #000; }
+  .bar .wrap { display: flex; align-items: stretch; gap: 0; min-height: 40px; }
+  .bar .cell { display: flex; align-items: center; gap: 8px; padding: 0 14px; border-right: 1px solid #ffffff22; white-space: nowrap; }
+  .bar .cell:first-child { padding-left: 0; }
+  .bar .cell:last-child { border-right: 0; margin-left: auto; padding-right: 0; }
+  .bar b { font-weight: 700; letter-spacing: .06em; }
+  .bar .k { font-size: 11px; letter-spacing: .1em; opacity: .65; text-transform: uppercase; }
+  #link { display: inline-flex; align-items: center; gap: 6px; }
+  #link i { width: 9px; height: 9px; background: var(--fill-2); display: inline-block; }
+  #link.live i { background: #8fd18f; }
+  #link.lost i { background: var(--alarm); }
+  #link.lost { color: #ff9aa8; }
+
+  /* Panels: flat, square, labelled like a control panel */
+  .panel { background: var(--panel); border: 1px solid var(--rule); margin-top: 10px; }
+  .ph { display: flex; align-items: baseline; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--rule);
+        font-size: 11.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); }
+  .ph b { color: var(--ink); font-weight: 700; }
+  .ph .tag { margin-left: auto; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0; color: var(--faint); }
+  .pb { padding: 10px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 10px; }
+  .cols > .panel { margin-top: 10px; }
+  @media (max-width: 980px) { .cols { grid-template-columns: 1fr; gap: 0; } }
+
+  /* Stale data: the operator must not trust old numbers */
+  body.stale main { filter: grayscale(1); opacity: .55; }
+  #stale { display: none; background: var(--warn); color: var(--warn-ink); padding: 6px 14px; font-weight: 700; letter-spacing: .04em; }
+  body.stale #stale { display: block; }
+
+  /* Alarm summary (ISA-18.2 style list) */
+  #alarms table { width: 100%; border-collapse: collapse; }
+  #alarms td { padding: 5px 10px; border-top: 1px solid var(--rule); }
+  #alarms tr:first-child td { border-top: 0; }
+  .prio { display: inline-block; width: 22px; text-align: center; font-weight: 700; font-size: 12px; padding: 1px 0; }
+  .p1 { background: var(--alarm); color: var(--alarm-ink); }
+  .p2 { background: var(--warn); color: var(--warn-ink); clip-path: polygon(50% 0, 100% 100%, 0 100%); padding-top: 3px; }
+  .noalarm { padding: 8px 10px; color: var(--faint); letter-spacing: .08em; font-size: 12px; text-transform: uppercase; }
+  #alarmCount.on { background: var(--alarm); color: var(--alarm-ink); padding: 0 6px; }
+
+  /* Line schematic */
+  .flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 26px repeat(2, minmax(0, 1fr)); gap: 0; align-items: stretch; }
+  .route { grid-row: 1; font-size: 10.5px; letter-spacing: .12em; color: var(--faint); text-transform: uppercase;
+           border-bottom: 1px dashed var(--rule-strong); margin: 0 14px 8px 0; padding-bottom: 2px; }
+  .route.m { grid-column: 1 / 4; } .route.p { grid-column: 5 / 7; }
+  .st { grid-row: 2; position: relative; border: 1px solid var(--rule-strong); background: var(--sunk); padding: 8px 10px 9px; margin-right: 14px; min-height: 132px; }
+  .st:not(.last)::after { content: ""; position: absolute; right: -14px; top: 50%; width: 14px; border-top: 2px solid var(--rule-strong); }
+  .st:not(.last)::before { content: ""; position: absolute; right: -14px; top: calc(50% - 4px); border: 5px solid transparent; border-left: 6px solid var(--rule-strong); border-right: 0; transform: translateX(6px); }
+  .st.join::after, .st.join::before { display: none; }
+  .gap { grid-row: 2; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 10px; writing-mode: vertical-rl; letter-spacing: .1em; margin-left: -14px; }
+  .gap::before { content: ""; width: 0; }
+  .sh { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+  .st h3 { margin: 0; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; display: flex; gap: 6px; align-items: baseline; }
+  .st h3 { display: block; line-height: 1.2; }
+  .st h3 .mono { display: block; color: var(--faint); font-weight: 400; font-size: 11px; }
+  .st .state { flex: none; font-size: 11px; font-weight: 700; letter-spacing: .08em; padding: 0 5px; border: 1px solid var(--rule-strong); color: var(--dim); }
+  .st.stopped { border: 2px solid var(--alarm); padding: 7px 9px 8px; }
+  .st.stopped .state { background: var(--alarm); color: var(--alarm-ink); border-color: var(--alarm); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin-top: 7px; font-size: 12.5px; }
+  .kv dt { color: var(--dim); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding-top: 1px; }
+  .kv dd { margin: 0; text-align: right; }
+  .kv dd.warn { font-weight: 700; }
+  .kv dd.warn::before { content: "▲ "; color: var(--warn); font-size: 10px; }
+  .oee { margin-top: 8px; }
+  .oee .lab { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); letter-spacing: .06em; }
+  .oee .lab b { color: var(--ink); font-size: 15px; letter-spacing: 0; }
+  .meter { position: relative; height: 7px; background: var(--panel); border: 1px solid var(--rule-strong); margin-top: 3px; }
+  .meter > span { position: absolute; inset: 0 auto 0 0; background: var(--fill); }
+  .meter > i { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 1px dashed var(--ink); }
+  .apq { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--faint); }
+  @media (max-width: 980px) {
+    .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
+    .route, .gap { display: none; }
+    .st { grid-row: auto; } .st::after, .st::before { display: none; }
+  }
+
+  /* Tables */
+  table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .t th { text-align: left; font-weight: 400; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim);
+          padding: 4px 8px; border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
+  .t td { padding: 5px 8px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+  .t .n { text-align: right; }
+  .t tr.flt td:first-child { box-shadow: inset 3px 0 var(--alarm); }
+  .t tr.rw td:first-child { box-shadow: inset 3px 0 var(--warn); }
+  .t tbody tr.click { cursor: pointer; }
+  .t tbody tr.click:hover td { background: var(--sunk); }
+  .empty { color: var(--faint); padding: 10px 8px; }
+
+  /* Work order bar: finished | on line | rework | scrap */
+  .wo-bar { display: flex; height: 12px; border: 1px solid var(--rule-strong); background: var(--panel); min-width: 50px; position: relative; }
+  .t.tight td, .t.tight th { padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+  .wo-bar span { height: 100%; }
+  .wo-bar .f { background: var(--fill); }
+  .wo-bar .o { background: repeating-linear-gradient(135deg, var(--fill-2) 0 2px, transparent 2px 5px); }
+  .wo-bar .r { background: var(--warn); }
+  .wo-bar .s { background: var(--alarm); }
+  .legend { display: flex; gap: 14px; font-size: 11px; color: var(--dim); margin-top: 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; margin-right: 4px; border: 1px solid var(--rule-strong); }
+
+  /* State words: plain text in normal state, marked when abnormal */
+  .sw { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+  .sw.scrap { color: var(--alarm-ink); background: var(--alarm); padding: 0 4px; }
+  .sw.rework { background: var(--warn); color: var(--warn-ink); padding: 0 4px; }
+  .sw.on_line { color: var(--dim); }
+  .sw.finished { color: var(--ink); }
+  .sw.done { border: 1px solid var(--ink); padding: 0 4px; }
+
+  /* Traceability */
+  .trace { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 380px; }
+  @media (max-width: 860px) { .trace { grid-template-columns: 1fr; } .recent { border-right: 0 !important; border-bottom: 1px solid var(--rule); max-height: 220px; } }
+  .recent { border-right: 1px solid var(--rule); overflow: auto; max-height: 560px; }
+  .recent h4 { margin: 0; padding: 7px 10px 4px; font-size: 11px; font-weight: 400; letter-spacing: .1em; color: var(--dim); text-transform: uppercase; }
+  .recent a { display: grid; grid-template-columns: 1fr auto; padding: 4px 10px; border-top: 1px solid var(--rule); color: var(--ink); }
+  .recent a:hover, .recent a.sel { background: var(--sunk); text-decoration: none; }
+  .recent a.sel { box-shadow: inset 3px 0 var(--link); }
+  .recent a small { grid-column: 1 / -1; color: var(--faint); font-size: 11px; }
+  form.search { display: flex; border-bottom: 1px solid var(--rule); }
+  form.search input { flex: 1; min-width: 0; border: 0; padding: 9px 10px; background: var(--sunk); font-family: var(--mono); font-size: 13px; outline-offset: -2px; }
+  form.search input:focus { outline: 2px solid var(--link); }
+  form.search button { border: 0; border-left: 1px solid var(--rule); background: var(--ink); color: var(--panel); padding: 0 16px; letter-spacing: .08em; cursor: pointer; text-transform: uppercase; font-size: 12px; }
+  kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-strong); padding: 0 4px; border-bottom-width: 2px; }
+  #result { padding: 12px 14px; }
+  .hint { color: var(--dim); max-width: 60ch; }
+  .hint ol { padding-left: 18px; }
+  .err { border-left: 3px solid var(--alarm); padding: 6px 10px; background: var(--sunk); }
+  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; border-bottom: 1px solid var(--rule); padding-bottom: 9px; }
+  .head h2 { margin: 0; font: 600 20px var(--mono); }
+  .head .kind { font-size: 11px; letter-spacing: .12em; border: 1px solid var(--ink); padding: 0 5px; text-transform: uppercase; align-self: center; }
+  .head .f { font-size: 12.5px; } .head .f span { color: var(--dim); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; margin-right: 5px; }
+  .sub { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 16px 0 6px; }
+  /* Route strip of one product */
+  .rs { display: flex; gap: 0; }
+  .rs div { flex: 1; border: 1px solid var(--rule-strong); border-left-width: 0; padding: 4px 8px; font-size: 12px; background: var(--sunk); color: var(--faint); }
+  .rs div:first-child { border-left-width: 1px; }
+  .rs div.ok { background: var(--fill); color: var(--panel); }
+  .rs div.now { background: var(--panel); color: var(--ink); box-shadow: inset 0 -3px var(--link); }
+  .rs div.bad { box-shadow: inset 0 -3px var(--alarm); }
+  .rs div small { display: block; font-size: 10.5px; opacity: .8; }
+  /* Genealogy tree */
+  ul.tree { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 13px; }
+  ul.tree ul { list-style: none; margin: 0; padding-left: 22px; }
+  ul.tree li { position: relative; padding: 2px 0; }
+  ul.tree ul li::before { content: ""; position: absolute; left: -14px; top: 0; height: 12px; width: 10px; border-left: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule-strong); }
+  ul.tree ul li:not(:last-child)::after { content: ""; position: absolute; left: -14px; top: 12px; bottom: 0; border-left: 1px solid var(--rule-strong); }
+  ul.tree .lbl { font-family: var(--cond); font-size: 11px; color: var(--faint); letter-spacing: .06em; text-transform: uppercase; margin-left: 6px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--rule-strong); margin: 10px 0; }
+  .stats div { padding: 6px 14px; border-right: 1px solid var(--rule); }
+  .stats div:last-child { border-right: 0; }
+  .stats b { display: block; font-size: 20px; }
+  .stats span { font-size: 11px; color: var(--dim); letter-spacing: .07em; text-transform: uppercase; }
+  .stats .alarm b { color: var(--alarm); }
+  .tool { border: 1px solid var(--rule-strong); background: var(--panel); padding: 3px 10px; cursor: pointer; font-size: 12px; letter-spacing: .05em; }
+  .tool:hover { background: var(--sunk); }
+  .note { font-size: 12.5px; border-left: 3px solid var(--warn); padding: 4px 10px; color: var(--dim); margin: 8px 0; }
+  footer { margin-top: 14px; font-size: 11.5px; color: var(--faint); display: flex; gap: 16px; flex-wrap: wrap; }
+  @media (max-width: 700px) {
+    .bar .wrap { flex-wrap: wrap; } .bar .hide-s, .ph > span:not(.tag) { display: none; }
+    .bar .cell:last-child { margin-left: 0; padding-left: 14px; }
+    .panel { overflow-x: auto; }
+    .trace .recent { max-height: 220px; }
+  }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="wrap">
+    <div class="cell"><b>MES</b><span class="k">Line 1</span></div>
+    <div class="cell hide-s"><span>Battery pack line</span></div>
+    <div class="cell hide-s"><span class="k">Window</span><span id="window">–</span></div>
+    <div class="cell"><span class="k">Alarms</span><span id="alarmCount">–</span></div>
+    <div class="cell"><span id="link"><i></i><span id="linkText">Connecting</span></span><span class="k">·</span><span id="clock" class="mono"></span></div>
+  </div>
+</div>
+<div id="stale" role="alert"></div>
+
+<main class="wrap">
+  <section class="panel" id="alarms" aria-live="polite">
+    <div class="ph"><b>Active alarms</b><span>stopped stations · fault rate above limit</span><span class="tag">ALM</span></div>
+    <div id="alarmList"><div class="noalarm">Waiting for data</div></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><b>Line overview</b><span id="flowSub">OEE target 65 % (dashed line)</span><span class="tag">LN1</span></div>
+    <div class="pb"><div class="flow" id="flow"></div></div>
+  </section>
+
+  <div class="cols">
+    <section class="panel">
+      <div class="ph"><b>Work orders</b><span>packs</span><span class="tag">WO</span></div>
+      <table class="t tight">
+        <thead><tr><th>Order</th><th style="width:99%">Progress</th><th class="n">Done / plan</th><th class="n">Rwk</th><th class="n">Scrap</th><th></th></tr></thead>
+        <tbody id="orders"><tr><td colspan="6" class="empty">Waiting for data</td></tr></tbody>
+      </table>
+      <div class="pb" style="padding-top:0">
+        <div class="legend"><span><i style="background:var(--fill)"></i>finished</span><span><i style="background:repeating-linear-gradient(135deg,var(--fill-2) 0 2px,transparent 2px 5px)"></i>on line</span><span><i style="background:var(--warn)"></i>rework</span><span><i style="background:var(--alarm)"></i>scrap</span></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="ph"><b>Station detail</b><span>A × P × Q = OEE</span><span class="tag">ST</span></div>
+      <table class="t">
+        <thead><tr><th>Station</th><th class="n">Out</th><th class="n">Faults</th><th class="n">Cycle (ideal)</th><th class="n">Down</th><th class="n">Avail</th><th class="n">Perf</th><th class="n">Qual</th><th class="n">OEE</th></tr></thead>
+        <tbody id="stations"><tr><td colspan="9" class="empty">Waiting for data</td></tr></tbody>
+      </table>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="ph"><b>Traceability</b><span>product genealogy · cell lot recall</span><span class="tag">TRC</span></div>
+    <div class="trace">
+      <nav class="recent" aria-label="Recent packs">
+        <h4>Recent packs</h4>
+        <div id="recent"><div class="empty">–</div></div>
+      </nav>
+      <div>
+        <form class="search" id="search" autocomplete="off">
+          <input id="q" placeholder="Serial (P-…, M-…) or cell lot (LOT-…)" aria-label="Serial or cell lot" spellcheck="false">
+          <button>Trace</button>
+        </form>
+        <div id="result">
+          <div class="hint">
+            <p>Select a pack on the left, or type a serial or a cell lot. Press <kbd>/</kbd> to go to the search field.</p>
+            <ol>
+              <li>A <b>pack</b> shows its modules, and the cell lot inside each module.</li>
+              <li>A <b>cell lot</b> shows every module and pack that contains it: the list for a recall.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Data: <a href="api/work-orders">/api/work-orders</a> · <a href="api/stations">/api/stations</a> · <a href="api/alarms">/api/alarms</a> · <a href="metrics">/metrics</a></span>
+    <span id="updated"></span>
+  </footer>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct = v => Math.round((v || 0) * 100) + " %";
+const sec = ms => (ms / 1000).toFixed(1);
+
+// Station tags and names, in line order. ST = station, numbered in steps of 10
+// as on a real line, so a new station can go between two others.
+const STATIONS = {
+  cell_inspection: ["ST10", "Cell inspection"],
+  module_assembly: ["ST20", "Module assembly"],
+  welding:         ["ST30", "Welding"],
+  pack_assembly:   ["ST40", "Pack assembly"],
+  final_test:      ["ST50", "Final test"],
+};
+const ROUTES = { module: ["cell_inspection", "module_assembly", "welding"], pack: ["pack_assembly", "final_test"] };
+const OEE_TARGET = 0.65;
+const tag = s => (STATIONS[s] || [s])[0];
+const sname = s => (STATIONS[s] || [, s])[1];
+const stateWord = s => `<span class="sw ${esc(s)}">${esc(String(s).replace("_", " "))}</span>`;
+const fmtDur = s => s < 60 ? Math.round(s) + " s" : s < 3600 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1).replace(/\.0$/, "") + " h";
+const time = t => new Date(t).toLocaleTimeString([], { hour12: false });
+const ago = t => fmtDur(Math.max(0, (Date.now() - new Date(t)) / 1000)) + " ago";
+
+/* ---------- Live view ---------- */
+
+// The time when the browser first saw each alarm. The server sends the
+// current alarms only, so the page keeps this itself.
+const firstSeen = new Map();
+let lastData = 0;
+
+function renderAlarms(alarms) {
+  const now = Date.now();
+  const keys = new Set(alarms.map(a => a.kind + "|" + a.station));
+  for (const k of firstSeen.keys()) if (!keys.has(k)) firstSeen.delete(k);
+  for (const k of keys) if (!firstSeen.has(k)) firstSeen.set(k, now);
+  // Priority 1 (stopped station) first, then the oldest.
+  const sorted = alarms.map(a => ({ ...a, p: a.kind === "station_stopped" ? 1 : 2, at: firstSeen.get(a.kind + "|" + a.station) }))
+    .sort((a, b) => a.p - b.p || a.at - b.at);
+  const c = $("alarmCount");
+  c.textContent = alarms.length;
+  c.className = alarms.length ? "on" : "";
+  $("alarmList").innerHTML = sorted.length
+    ? `<table>${sorted.map(a => `<tr>
+        <td style="width:34px"><span class="prio p${a.p}" title="Priority ${a.p}">${a.p}</span></td>
+        <td class="mono" style="width:90px">${time(a.at)}</td>
+        <td class="mono" style="width:56px">${esc(tag(a.station))}</td>
+        <td>${esc(a.message.replace(a.station, sname(a.station)))}</td>
+        <td class="dim" style="text-align:right">${fmtDur((now - a.at) / 1000)}</td></tr>`).join("")}</table>`
+    : `<div class="noalarm">No active alarms</div>`;
+}
+
+function renderFlow(stations) {
+  const by = Object.fromEntries(stations.map(s => [s.station, s]));
+  const box = (name, extra) => {
+    const s = by[name];
+    if (!s) return `<div class="st ${extra}"></div>`;
+    const ops = s.output + s.faults;
+    const highFault = ops >= 5 && s.fault_rate > 0.2;
+    const slow = s.avg_cycle_ms && s.ideal_cycle_ms && s.avg_cycle_ms > s.ideal_cycle_ms * 1.25;
+    return `<div class="st ${s.running ? "" : "stopped"} ${extra}">
+      <div class="sh"><h3><span class="mono">${tag(name)}</span>${esc(sname(name))}</h3>
+      <span class="state">${s.running ? "RUN" : "STOP"}</span></div>
+      <dl class="kv">
+        <dt>Output</dt><dd>${s.output}</dd>
+        <dt>Fault rate</dt><dd class="${highFault ? "warn" : ""}">${ops ? pct(s.fault_rate) : "–"}</dd>
+        <dt>Cycle</dt><dd class="${slow ? "warn" : ""}">${s.avg_cycle_ms ? sec(s.avg_cycle_ms) + " s" : "–"} <span class="dim">/ ${sec(s.ideal_cycle_ms)}</span></dd>
+      </dl>
+      <div class="oee">
+        <div class="lab"><span>OEE</span><b>${pct(s.oee)}</b></div>
+        <div class="meter" title="OEE ${pct(s.oee)}, target ${pct(OEE_TARGET)}"><span style="width:${Math.min(100, s.oee * 100)}%"></span><i style="left:${OEE_TARGET * 100}%"></i></div>
+        <div class="apq"><span>A ${pct(s.availability)}</span><span>P ${pct(s.performance)}</span><span>Q ${pct(s.quality)}</span></div>
+      </div>
+    </div>`;
+  };
+  $("flow").innerHTML = `
+    <div class="route m">Module route</div><div class="route p">Pack route</div>
+    ${box("cell_inspection")}${box("module_assembly")}${box("welding", "join")}
+    <div class="gap" title="Finished modules wait here for pack assembly">modules ▸</div>
+    ${box("pack_assembly")}${box("final_test", "last")}`;
+}
+
+function renderOrders(orders) {
+  $("orders").innerHTML = orders.map(o => {
+    const total = Math.max(o.quantity || 0, o.finished + o.on_line + o.rework + o.scrap, 1);
+    const w = n => (n / total * 100).toFixed(2) + "%";
+    return `<tr>
+      <td class="mono">${esc(o.id)}</td>
+      <td><div class="wo-bar" title="${o.finished} finished, ${o.on_line} on line, ${o.rework} rework, ${o.scrap} scrap, ${o.free_modules} modules waiting">
+        <span class="f" style="width:${w(o.finished)}"></span><span class="o" style="width:${w(o.on_line)}"></span><span class="r" style="width:${w(o.rework)}"></span><span class="s" style="width:${w(o.scrap)}"></span></div></td>
+      <td class="n">${o.finished} / ${o.quantity || "?"}</td>
+      <td class="n">${o.rework || ""}</td>
+      <td class="n">${o.scrap ? `<span class="sw scrap">${o.scrap}</span>` : ""}</td>
+      <td class="n">${o.done ? '<span class="sw done">done</span>' : o.quantity ? "" : '<span class="dim" title="The order system has not sent this order yet">no plan</span>'}</td></tr>`;
+  }).join("") || `<tr><td colspan="6" class="empty">No work orders yet. The order system sends them at start.</td></tr>`;
+}
+
+function renderStations(stations) {
+  const c = v => v === 0 ? "dim" : "";
+  $("stations").innerHTML = stations.map(s => `<tr class="${s.running ? "" : "flt"}">
+    <td><span class="mono dim">${tag(s.station)}</span> ${esc(sname(s.station))}</td>
+    <td class="n">${s.output}</td>
+    <td class="n">${s.faults || ""}</td>
+    <td class="n">${s.avg_cycle_ms ? sec(s.avg_cycle_ms) : "–"} <span class="dim">(${sec(s.ideal_cycle_ms)})</span></td>
+    <td class="n">${s.downtime_s ? fmtDur(s.downtime_s) : ""}</td>
+    <td class="n ${c(s.availability)}">${pct(s.availability)}</td>
+    <td class="n ${c(s.performance)}">${pct(s.performance)}</td>
+    <td class="n ${c(s.quality)}">${pct(s.quality)}</td>
+    <td class="n"><b>${pct(s.oee)}</b></td></tr>`).join("");
+}
+
+function render(s) {
+  $("window").textContent = "last " + fmtDur(s.window_s);
+  renderAlarms(s.alarms);
+  renderFlow(s.stations);
+  renderOrders(s.work_orders);
+  renderStations(s.stations);
+  $("updated").textContent = "Server time of data: " + time(s.at);
+}
+
+function setLink(state, text) {
+  $("link").className = state;
+  $("linkText").textContent = text;
+}
+
+function connect() {
+  const es = new EventSource("api/live");
+  es.onmessage = e => {
+    lastData = Date.now();
+    render(JSON.parse(e.data));
+    setLink("live", "Live");
+  };
+  // "error" is also the name of the server's own event when the database does not answer.
+  es.addEventListener("error", e => {
+    if (e.data) setLink("lost", JSON.parse(e.data));
+    else setLink("lost", "Connection lost, retrying");
+  });
+}
+
+// The page shows a warning when the data is older than three updates.
+setInterval(() => {
+  $("clock").textContent = new Date().toLocaleTimeString([], { hour12: false });
+  const age = lastData ? (Date.now() - lastData) / 1000 : 0;
+  const stale = lastData && age > 6;
+  document.body.classList.toggle("stale", !!stale);
+  if (stale) $("stale").textContent = `NO NEW DATA FOR ${fmtDur(age)}. The numbers below are old.`;
+}, 1000);
+
+/* ---------- Traceability ---------- */
+
+async function getJSON(url) {
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  let body = null;
+  try { body = await res.json(); } catch { /* not JSON */ }
+  return { status: res.status, ok: res.ok, body };
+}
+
+async function loadRecent() {
+  // Do not move the list under the mouse pointer: the click could hit another pack.
+  if ($("recent").matches(":hover")) return;
+  try {
+    const r = await getJSON("api/products?kind=pack&limit=25");
+    if (!r.ok) return;
+    const sel = decodeURIComponent(location.hash.slice(1)).replace(/^\w+\//, "");
+    $("recent").innerHTML = r.body.map(p => `<a href="#p/${encodeURIComponent(p.serial)}" class="${p.serial === sel ? "sel" : ""}">
+        <span class="mono">${esc(p.serial)}</span>${stateWord(p.state)}
+        <small>${esc(p.work_order_id)} · ${esc(tag(p.station))} · ${ago(p.updated_at)}</small></a>`).join("")
+      || `<div class="empty">No packs yet.</div>`;
+  } catch { /* the live view shows the connection state */ }
+}
+
+const pLink = s => `<a href="#p/${encodeURIComponent(s)}" class="mono">${esc(s)}</a>`;
+const lotLink = l => l ? `<a href="#lot/${encodeURIComponent(l)}" class="mono">${esc(l)}</a>` : `<span class="dim">no lot</span>`;
+
+function routeStrip(h) {
+  const route = ROUTES[h.kind] || [];
+  const idx = route.indexOf(h.station);
+  const faulted = new Set(h.events.filter(e => e.type === "fault").map(e => e.station));
+  return `<div class="rs">${route.map((st, i) => {
+    let c = "", note = "not reached";
+    if (i < idx || (i === idx && h.phase === "done" && h.state !== "rework" && h.state !== "scrap")) { c = "ok"; note = "done"; }
+    else if (i === idx) { c = "now"; note = h.state === "on_line" ? "in operation" : h.state; }
+    if (faulted.has(st)) { c += " bad"; note += " · fault"; }
+    return `<div class="${c}"><span class="mono">${tag(st)}</span> ${esc(sname(st))}<small>${esc(note)}</small></div>`;
+  }).join("")}</div>`;
+}
+
+function eventDetail(e) {
+  if (e.type === "finished") return `cycle ${sec(e.cycle_ms)} s`;
+  if (e.type === "fault") return `<b>${esc(e.fault_code)}</b>`;
+  if (e.lot) return "cell lot " + lotLink(e.lot);
+  if (e.part_serial) return "module " + pLink(e.part_serial);
+  return "";
+}
+
+function renderProduct(h) {
+  const t0 = h.events.length ? new Date(h.events[0].occurred_at) : null;
+  const lead = t0 && h.events.length > 1 ? (new Date(h.events.at(-1).occurred_at) - t0) / 1000 : 0;
+  let tree;
+  if (h.kind === "pack") {
+    tree = `<ul class="tree"><li>${esc(h.serial)}<span class="lbl">pack</span><ul>${
+      (h.modules || []).map(m => `<li>${pLink(m.serial)}<span class="lbl">module</span><ul><li>${lotLink(m.lot)}<span class="lbl">cell lot</span></li></ul></li>`).join("")
+      || `<li class="dim">No modules installed yet</li>`}</ul></li></ul>`;
+  } else {
+    const inner = `<li>${esc(h.serial)}<span class="lbl">module</span><ul><li>${lotLink(h.lot)}<span class="lbl">cell lot</span></li></ul></li>`;
+    tree = h.pack ? `<ul class="tree"><li>${pLink(h.pack)}<span class="lbl">pack</span><ul>${inner}</ul></li></ul>`
+                  : `<ul class="tree">${inner}</ul><p class="dim" style="margin:6px 0 0">Not in a pack yet.</p>`;
+  }
+  return `
+    <div class="head">
+      <span class="kind">${esc(h.kind)}</span><h2>${esc(h.serial)}</h2>${stateWord(h.state)}
+      <span class="f"><span>Order</span><span class="mono">${esc(h.work_order_id)}</span></span>
+      <span class="f"><span>Faults</span>${h.faults}</span>
+      <span class="f"><span>Events</span>${h.events.length}</span>
+      ${lead ? `<span class="f"><span>Lead time</span>${fmtDur(lead)}</span>` : ""}
+    </div>
+    <div class="sub">Route</div>${routeStrip(h)}
+    <div class="sub">Genealogy</div>${tree}
+    <div class="sub">Event history</div>
+    <table class="t">
+      <thead><tr><th>Time</th><th class="n">+t</th><th>Station</th><th>Event</th><th>Detail</th></tr></thead>
+      <tbody>${h.events.map(e => `<tr class="${e.type === "fault" ? "flt" : ""}">
+        <td class="mono">${time(e.occurred_at)}</td>
+        <td class="n mono dim">${fmtDur((new Date(e.occurred_at) - t0) / 1000)}</td>
+        <td><span class="mono dim">${tag(e.station)}</span> ${esc(sname(e.station))}</td>
+        <td>${esc(e.type.replace("_", " "))}</td>
+        <td>${eventDetail(e)}</td></tr>`).join("")}</tbody>
+    </table>`;
+}
+
+let lastRecall = null;
+
+function renderRecall(r) {
+  lastRecall = r;
+  const mods = r.modules;
+  const packs = new Map();
+  for (const m of mods) if (m.pack) packs.set(m.pack, m.pack_state);
+  const count = (list, st) => list.filter(s => s === st).length;
+  const pStates = [...packs.values()];
+  const bad = r.lot.startsWith("BAD-");
+  return `
+    <div class="head">
+      <span class="kind">cell lot</span><h2>${esc(r.lot)}</h2>
+      <span style="margin-left:auto"><button class="tool" id="csv" ${mods.length ? "" : "disabled"}>Export CSV</button></span>
+    </div>
+    ${bad ? `<div class="note">This lot name marks a lot that the warehouse blocked. The MES rejects it at cell inspection, so no module should contain it.</div>` : ""}
+    <div class="stats">
+      <div><b>${mods.length}</b><span>modules</span></div>
+      <div><b>${packs.size}</b><span>packs</span></div>
+      <div class="${count(pStates, "finished") ? "alarm" : ""}"><b>${count(pStates, "finished")}</b><span>finished packs</span></div>
+      <div><b>${count(pStates, "on_line") + count(pStates, "rework")}</b><span>packs on line</span></div>
+      <div><b>${mods.filter(m => !m.pack).length}</b><span>modules not in a pack</span></div>
+    </div>
+    ${count(pStates, "finished") ? `<div class="note">Finished packs can have left the plant. Compare this list with the shipping records.</div>` : ""}
+    ${mods.length ? `<table class="t">
+      <thead><tr><th>Pack</th><th>Pack state</th><th>Module</th><th>Module state</th><th>Order</th></tr></thead>
+      <tbody>${mods.map(m => `<tr class="${m.pack_state === "finished" ? "flt" : ""}">
+        <td>${m.pack ? pLink(m.pack) : '<span class="dim">–</span>'}</td>
+        <td>${m.pack ? stateWord(m.pack_state) : ""}</td>
+        <td>${pLink(m.module)}</td><td>${stateWord(m.module_state)}</td>
+        <td class="mono">${esc(m.work_order_id)}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="dim">No module contains this lot.</p>`}`;
+}
+
+function exportCSV() {
+  const r = lastRecall;
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["lot", "pack", "pack_state", "module", "module_state", "work_order"],
+    ...r.modules.map(m => [r.lot, m.pack, m.pack_state, m.module, m.module_state, m.work_order_id])];
+  const blob = new Blob([rows.map(x => x.map(q).join(",")).join("\r\n") + "\r\n"], { type: "text/csv" });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `recall-${r.lot}.csv` });
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+const out = html => { $("result").innerHTML = html; };
+const fail = msg => out(`<div class="err">${msg}</div>`);
+
+async function trace(kind, value) {
+  if (!value) return;
+  $("q").value = value;
+  out(`<p class="dim">Loading ${esc(value)}…</p>`);
+  try {
+    if (kind === "p") {
+      const r = await getJSON("api/products/" + encodeURIComponent(value));
+      if (r.ok) return out(renderProduct(r.body));
+      if (r.status !== 404) return fail(`The server answered ${r.status}: ${esc(r.body?.error ?? "")}`);
+      // Not a serial: maybe the user typed a cell lot without its prefix.
+      const lot = await getJSON("api/recall?lot=" + encodeURIComponent(value));
+      if (lot.ok && lot.body.modules.length) return void (location.hash = "lot/" + encodeURIComponent(value));
+      return fail(`No product and no cell lot has the name <span class="mono">${esc(value)}</span>.`);
+    }
+    const r = await getJSON("api/recall?lot=" + encodeURIComponent(value));
+    if (!r.ok) return fail(`The server answered ${r.status}: ${esc(r.body?.error ?? "")}`);
+    out(renderRecall(r.body));
+    $("csv")?.addEventListener("click", exportCSV);
+  } catch {
+    fail("The server does not answer. Try again.");
+  }
+}
+
+function route() {
+  const m = location.hash.match(/^#(p|lot)\/(.+)$/);
+  if (m) trace(m[1], decodeURIComponent(m[2]));
+  document.querySelectorAll(".recent a").forEach(a => a.classList.toggle("sel", a.getAttribute("href") === location.hash));
+}
+
+$("search").onsubmit = e => {
+  e.preventDefault();
+  const v = $("q").value.trim();
+  if (!v) return;
+  const next = (/^(LOT|BAD)-/i.test(v) ? "#lot/" : "#p/") + encodeURIComponent(v);
+  if (location.hash === next) route(); else location.hash = next;
+};
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && document.activeElement !== $("q")) { e.preventDefault(); $("q").focus(); $("q").select(); }
+  if (e.key === "Escape" && document.activeElement === $("q")) $("q").blur();
+});
+window.addEventListener("hashchange", route);
+
+connect();
+loadRecent();
+setInterval(loadRecent, 5000);
+route();
+</script>
+</body>
+</html>

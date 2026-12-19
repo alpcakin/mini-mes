@@ -1,0 +1,10 @@
+# Generate the Go code: go run github.com/bufbuild/buf/cmd/buf@v1.76.0 generate
+# The files go to the folder that go_package in the .proto file names.
+version: v2
+plugins:
+  - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12"]
+    out: .
+    opt: module=github.com/alpcakin/mini-mes
+  - local: ["go", "run", "google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2"]
+    out: .
+    opt: module=github.com/alpcakin/mini-mes

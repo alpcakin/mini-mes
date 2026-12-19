@@ -1,0 +1,25 @@
+# Apply with: kubectl apply -k deploy
+# The images must exist in the cluster, see docs/kubernetes.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mini-mes
+resources:
+  - k8s/namespace.yaml
+  - k8s/infra.yaml
+  - k8s/mes.yaml
+  - k8s/simulators.yaml
+configMapGenerator:
+  - name: mosquitto-config
+    files:
+      - mosquitto/mosquitto.conf
+  - name: kafka-topics
+    files:
+      - kafka/create-topics.sh
+  - name: mes-config
+    literals:
+      - DATABASE_URL=postgres://mes:mes@postgres:5432/mes?sslmode=disable
+      - KAFKA_BROKERS=kafka:19092
+      - MQTT_URL=tcp://mosquitto:1883
+      - WMS_ADDR=wms-sim:9105
+      - ERP_URL=http://erp-sim:8081
+      - MES_URL=http://api:8080

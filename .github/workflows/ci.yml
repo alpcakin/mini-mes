@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# go.mod gives the lowest Go version that the code needs. CI uses the newest
+# patch release of that version, the same as the Dockerfile (golang:1.26).
+env:
+  GO_VERSION: "1.26.x"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - run: go vet ./...
+      # The database tests start PostgreSQL in Docker (testcontainers).
+      - run: go test -race ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+
+  generated-code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: The generated gRPC code matches the .proto file
+        run: |
+          go run github.com/bufbuild/buf/cmd/buf@v1.76.0 generate
+          git diff --exit-code
+
+  kubernetes:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      # The Ubuntu runner has an AppArmor profile for /usr/sbin/mosquitto
+      # that allows only /etc/mosquitto. A real node gives each container
+      # the runtime's own profile, but kind runs its pods unconfined, so the
+      # runner's profile also applies inside the cluster and blocks the
+      # config file. The runner is thrown away after the job.
+      - name: Remove the runner's AppArmor profile for Mosquitto
+        run: |
+          if sudo grep -q '^mosquitto ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+            echo -n mosquitto | sudo tee /sys/kernel/security/apparmor/.remove >/dev/null
+            echo "Removed the AppArmor profile 'mosquitto'."
+          fi
+      - run: ./scripts/kind-smoke.sh

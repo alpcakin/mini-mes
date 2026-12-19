@@ -1,8 +1,11 @@
 # Built programs
 /bin/
+/api
+/erp-sim
 /ingest
 /plc-sim
 /processor
+/wms-sim
 *.test
 *.out
 

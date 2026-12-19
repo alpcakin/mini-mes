@@ -1,0 +1,28 @@
+groups:
+  - name: mes
+    rules:
+      - alert: StationStopped
+        expr: mes_station_running == 0
+        for: 1m
+        annotations:
+          summary: "Station {{ $labels.station }} is stopped."
+      - alert: HighFaultRate
+        expr: mes_alarms{kind="fault_rate"} > 0
+        for: 2m
+        annotations:
+          summary: "A station has a fault rate above the limit."
+      - alert: ReportsWaiting
+        expr: max(mes_outbox_unsent_reports) > 50
+        for: 5m
+        annotations:
+          summary: "Production reports wait in the outbox. Is the order system down?"
+      - alert: WMSBreakerOpen
+        expr: max(mes_wms_breaker_state{state="open"}) == 1
+        for: 1m
+        annotations:
+          summary: "The circuit breaker in front of the WMS is open."
+      - alert: EventsRejected
+        expr: sum(rate(mes_processor_events_total{result="rejected"}[5m])) > 0.1
+        for: 5m
+        annotations:
+          summary: "Many events go to the dead-letter topic."
