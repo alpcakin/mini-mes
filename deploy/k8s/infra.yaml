@@ -16,9 +16,19 @@ spec:
   template:
     metadata: { labels: { app: mosquitto } }
     spec:
+      initContainers:
+        # Copy the config from the ConfigMap into a normal folder, as in
+        # Compose. If the copy fails, its log gives the reason; Mosquitto
+        # itself only says "Unable to open config file".
+        - name: config
+          image: eclipse-mosquitto:2.1.4-alpine
+          command: ["sh", "-c", "cp -L /config-src/mosquitto.conf /mosquitto/config/mosquitto.conf"]
+          volumeMounts:
+            - { name: config-src, mountPath: /config-src, readOnly: true }
+            - { name: config, mountPath: /mosquitto/config }
       containers:
         - name: mosquitto
-          image: eclipse-mosquitto:2
+          image: eclipse-mosquitto:2.1.4-alpine
           ports: [{ containerPort: 1883 }]
           volumeMounts:
             - { name: config, mountPath: /mosquitto/config }
@@ -26,8 +36,10 @@ spec:
           readinessProbe:
             tcpSocket: { port: 1883 }
       volumes:
-        - name: config
+        - name: config-src
           configMap: { name: mosquitto-config }
+        - name: config
+          emptyDir: {}
   volumeClaimTemplates:
     - metadata: { name: data }
       spec:

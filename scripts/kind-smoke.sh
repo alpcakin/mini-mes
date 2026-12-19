@@ -28,6 +28,8 @@ diagnose() {
   for pod in $(kubectl -n mini-mes get pods -o name 2>/dev/null); do
     echo "--- Last log lines of $pod:" >&2
     kubectl -n mini-mes logs "$pod" --all-containers --tail=15 >&2 || true
+    # A container that restarted: its last run before the restart.
+    kubectl -n mini-mes logs "$pod" --all-containers --previous --tail=15 >&2 2>/dev/null || true
   done
 }
 trap 'diagnose' ERR
