@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -58,6 +59,29 @@ func TestHandle(t *testing.T) {
 			}
 			if stored != nil && (string(stored.Key) != "WO-1" || string(stored.Value) != tt.payload) {
 				t.Fatalf("wrong record: key %q, value %q", stored.Key, stored.Value)
+			}
+		})
+	}
+}
+
+func TestReady(t *testing.T) {
+	kafkaUp := func(context.Context) error { return nil }
+	kafkaDown := func(context.Context) error { return errors.New("kafka is down") }
+	tests := []struct {
+		name      string
+		mqtt      bool
+		kafka     func(context.Context) error
+		wantReady bool
+	}{
+		{"both answer", true, kafkaUp, true},
+		{"no MQTT broker", false, kafkaUp, false},
+		{"no Kafka", true, kafkaDown, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ready(func() bool { return tt.mqtt }, tt.kafka)(context.Background())
+			if (err == nil) != tt.wantReady {
+				t.Fatalf("ready() = %v, want ready %v", err, tt.wantReady)
 			}
 		})
 	}

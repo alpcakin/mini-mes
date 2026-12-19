@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -72,8 +73,6 @@ func run() error {
 	}
 	defer kafka.Close()
 
-	obs.Background(ctx, obs.Env("HTTP_ADDR", ":9101"), obs.Mux(kafka.Ping))
-
 	b := &bridge{
 		store: func(r *kgo.Record) error { return kafka.ProduceSync(ctx, r).FirstErr() },
 		fail:  fail,
@@ -99,6 +98,9 @@ func run() error {
 	// The broker can send kept messages before the subscribe call is finished,
 	// so the handler must be ready before we connect.
 	client.AddRoute(mqttTopic, b.handle)
+
+	obs.Background(ctx, obs.Env("HTTP_ADDR", ":9101"), obs.Mux(ready(client.IsConnectionOpen, kafka.Ping)))
+
 	err = obs.Retry(ctx, "connect to MQTT broker", 10*time.Second, func(context.Context) error {
 		if token := client.Connect(); token.Wait() && token.Error() != nil {
 			return fmt.Errorf("connect to MQTT broker: %w", token.Error())
@@ -117,6 +119,18 @@ func run() error {
 		return nil // A normal stop.
 	}
 	return context.Cause(ctx)
+}
+
+// ready is the readiness check of ingest. ingest moves messages from the MQTT
+// broker to Kafka, so it is ready only when both answer. IsConnectionOpen is
+// false while the MQTT client connects again after a broker restart.
+func ready(mqttConnected func() bool, kafkaPing obs.Check) obs.Check {
+	return func(ctx context.Context) error {
+		if !mqttConnected() {
+			return errors.New("not connected to the MQTT broker")
+		}
+		return kafkaPing(ctx)
+	}
 }
 
 func connectKafka(ctx context.Context, brokers string) (*kgo.Client, error) {
