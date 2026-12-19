@@ -14,9 +14,29 @@ import (
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/alpcakin/mini-mes/internal/event"
+	"github.com/alpcakin/mini-mes/internal/kafkatrace"
+	"github.com/alpcakin/mini-mes/internal/obs"
+)
+
+var (
+	tracer        = otel.Tracer("ingest")
+	messagesTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "mes_ingest_messages_total",
+		Help: "MQTT messages handled by ingest, by result: stored or rejected.",
+	}, []string{"result"})
+	storeDuration = promauto.NewHistogram(prometheus.HistogramOpts{
+		Name:    "mes_ingest_store_seconds",
+		Help:    "Time until Kafka stored one event.",
+		Buckets: prometheus.ExponentialBuckets(0.001, 2, 14),
+	})
 )
 
 // The "+" matches any station name.
@@ -36,11 +56,19 @@ func run() error {
 	ctx, fail := context.WithCancelCause(stopped)
 	defer fail(nil)
 
-	kafka, err := connectKafka(ctx, env("KAFKA_BROKERS", "localhost:9092"))
+	shutdown, err := obs.InitTracing(ctx, "ingest")
+	if err != nil {
+		return err
+	}
+	defer shutdown()
+
+	kafka, err := connectKafka(ctx, obs.Env("KAFKA_BROKERS", "localhost:9092"))
 	if err != nil {
 		return err
 	}
 	defer kafka.Close()
+
+	obs.Background(ctx, obs.Env("HTTP_ADDR", ":9101"), obs.Mux(kafka.Ping))
 
 	b := &bridge{
 		store: func(r *kgo.Record) error { return kafka.ProduceSync(ctx, r).FirstErr() },
@@ -48,7 +76,7 @@ func run() error {
 	}
 
 	opts := mqtt.NewClientOptions().
-		AddBroker(env("MQTT_URL", "tcp://localhost:1883")).
+		AddBroker(obs.Env("MQTT_URL", "tcp://localhost:1883")).
 		SetClientID("ingest").
 		// The broker keeps our messages while ingest is stopped.
 		SetCleanSession(false).
@@ -111,18 +139,26 @@ type bridge struct {
 func (b *bridge) handle(_ mqtt.Client, m mqtt.Message) {
 	e, err := event.Parse(m.Payload())
 	if err != nil {
+		messagesTotal.WithLabelValues("rejected").Inc()
 		log.Printf("rejected message on %s: %v", m.Topic(), err)
 		// Confirm it. If not, the broker sends the same bad message again.
 		m.Ack()
 		return
 	}
 
-	err = b.store(&kgo.Record{
+	ctx, span := tracer.Start(context.Background(), "ingest event", trace.WithSpanKind(trace.SpanKindProducer),
+		trace.WithAttributes(attribute.String("event.id", e.ID), attribute.String("station", e.Station)))
+	defer span.End()
+	r := &kgo.Record{
 		Topic: event.KafkaTopic,
 		// Kafka keeps the order of events that have the same key.
-		Key:   []byte(e.WorkOrderID),
+		Key:   []byte(e.Key()),
 		Value: m.Payload(),
-	})
+	}
+	kafkatrace.Inject(ctx, r)
+	start := time.Now()
+	err = b.store(r)
+	storeDuration.Observe(time.Since(start).Seconds())
 	if err != nil {
 		// The Kafka client has already retried. Stop without a confirmation:
 		// the broker sends the message again after a restart.
@@ -130,12 +166,6 @@ func (b *bridge) handle(_ mqtt.Client, m mqtt.Message) {
 		return
 	}
 	m.Ack()
+	messagesTotal.WithLabelValues("stored").Inc()
 	log.Printf("stored: %s %s %s (%s)", e.Station, e.Type, e.Serial, e.WorkOrderID)
-}
-
-func env(name, fallback string) string {
-	if v := os.Getenv(name); v != "" {
-		return v
-	}
-	return fallback
 }

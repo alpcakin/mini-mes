@@ -1,17 +1,27 @@
+# The whole system: docker compose up -d --build
+# Web pages: live view http://localhost:8080, Grafana http://localhost:3000,
+# traces (Jaeger) http://localhost:16686, Prometheus http://localhost:9090.
+# All ports are reachable from this computer only.
+
+x-app: &app
+  restart: unless-stopped
+  environment: &app-env
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    OTEL_EXPORTER_OTLP_INSECURE: "true"
+
 services:
   mosquitto:
     image: eclipse-mosquitto:2
     ports:
-      # Reachable from this computer only.
       - "127.0.0.1:1883:1883"
     volumes:
       - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
 
   # One Kafka node. It is its own controller, so ZooKeeper is not necessary.
   kafka:
     image: apache/kafka:4.4.0
     ports:
-      # Reachable from this computer only.
       - "127.0.0.1:9092:9092"
     environment:
       KAFKA_NODE_ID: 1
@@ -38,25 +48,19 @@ services:
       timeout: 10s
       retries: 12
 
-  # Creates the topic and then stops.
+  # Creates the topics and then stops.
   kafka-init:
     image: apache/kafka:4.4.0
     depends_on:
       kafka:
         condition: service_healthy
-    command:
-      - /opt/kafka/bin/kafka-topics.sh
-      - --bootstrap-server=kafka:19092
-      - --create
-      - --if-not-exists
-      - --topic=station-events
-      - --partitions=3
-      - --replication-factor=1
+    volumes:
+      - ./deploy/kafka/create-topics.sh:/create-topics.sh:ro
+    entrypoint: ["/bin/sh", "/create-topics.sh"]
 
   postgres:
     image: postgres:18-alpine
     ports:
-      # Reachable from this computer only.
       - "127.0.0.1:5432:5432"
     environment:
       # Local development only.
@@ -71,6 +75,111 @@ services:
       timeout: 5s
       retries: 12
 
+  # --- The MES ---
+
+  ingest:
+    <<: *app
+    build: { context: ., args: { APP: ingest } }
+    image: mini-mes/ingest
+    environment:
+      <<: *app-env
+      MQTT_URL: tcp://mosquitto:1883
+      KAFKA_BROKERS: kafka:19092
+    depends_on:
+      mosquitto: { condition: service_started }
+      kafka-init: { condition: service_completed_successfully }
+
+  processor:
+    <<: *app
+    build: { context: ., args: { APP: processor } }
+    image: mini-mes/processor
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgres://mes:mes@postgres:5432/mes?sslmode=disable
+      KAFKA_BROKERS: kafka:19092
+      WMS_ADDR: wms-sim:9105
+      ERP_URL: http://erp-sim:8081
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+
+  api:
+    <<: *app
+    build: { context: ., args: { APP: api } }
+    image: mini-mes/api
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgres://mes:mes@postgres:5432/mes?sslmode=disable
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # --- Simulators of the other factory systems ---
+
+  wms-sim:
+    <<: *app
+    build: { context: ., args: { APP: wms-sim } }
+    image: mini-mes/wms-sim
+    ports:
+      - "127.0.0.1:9105:9105"
+      - "127.0.0.1:9104:9104"
+
+  erp-sim:
+    <<: *app
+    build: { context: ., args: { APP: erp-sim } }
+    image: mini-mes/erp-sim
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      <<: *app-env
+      MES_URL: http://api:8080
+      ORDERS: ${ORDERS:-WO-1:20:2,WO-2:10:3}
+
+  plc-sim:
+    <<: *app
+    build: { context: ., args: { APP: plc-sim } }
+    image: mini-mes/plc-sim
+    environment:
+      MQTT_URL: tcp://mosquitto:1883
+      MES_URL: http://api:8080
+      SPEED: ${SPEED:-1}
+      FAULT_RATE: ${FAULT_RATE:-0.03}
+      BAD_LOT_RATE: ${BAD_LOT_RATE:-0.02}
+      STOP_RATE: ${STOP_RATE:-0.005}
+    depends_on: [mosquitto, api]
+
+  # --- Observability ---
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./deploy/prometheus:/etc/prometheus:ro
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      # Local development only: no login.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/mes.json
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  # Receives the traces (OTLP) and shows them.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4317:4317"
+
 volumes:
+  mosquitto-data:
   kafka-data:
   postgres-data:

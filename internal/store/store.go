@@ -9,14 +9,11 @@ import (
 	"io/fs"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
-
-	"github.com/alpcakin/mini-mes/internal/event"
 )
 
 //go:embed migrations/*.sql
@@ -25,6 +22,12 @@ var migrations embed.FS
 // ErrRejected means that the event can never be applied.
 // It does not help to try the same event again.
 var ErrRejected = errors.New("event rejected")
+
+// ErrNotFound means that the requested row does not exist.
+var ErrNotFound = errors.New("not found")
+
+// ErrConflict means that the request does not agree with the stored data.
+var ErrConflict = errors.New("conflict")
 
 // Store reads and writes the database.
 type Store struct {
@@ -65,75 +68,6 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	_, err = provider.Up(ctx)
 	return err
-}
-
-// Apply saves the event and updates its product. Both changes succeed, or
-// neither does. It returns false if the event was already applied.
-func (s *Store) Apply(ctx context.Context, e event.Event) (bool, error) {
-	if e.Type != event.TypeFinished {
-		return false, fmt.Errorf("%w: unknown type %q", ErrRejected, e.Type)
-	}
-	applied := false
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var err error
-		applied, err = apply(ctx, tx, e)
-		return err
-	})
-	if err != nil {
-		if isBadData(err) {
-			err = fmt.Errorf("%w: %w", ErrRejected, err)
-		}
-		return false, err
-	}
-	return applied, nil
-}
-
-func apply(ctx context.Context, tx pgx.Tx, e event.Event) (bool, error) {
-	// The order system does not exist yet, so the first event creates the order.
-	// The quantity stays empty.
-	_, err := tx.Exec(ctx, `INSERT INTO work_orders (id) VALUES ($1) ON CONFLICT DO NOTHING`, e.WorkOrderID)
-	if err != nil {
-		return false, fmt.Errorf("save work order: %w", err)
-	}
-
-	state := "on_line"
-	if e.Station == event.StationFinalTest {
-		state = "finished"
-	}
-	// This adds a new product. A known product changes only further below,
-	// when we are sure that the event is new.
-	_, err = tx.Exec(ctx, `
-		INSERT INTO products (serial, work_order_id, station, state, updated_at)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT DO NOTHING`,
-		e.Serial, e.WorkOrderID, e.Station, state, e.OccurredAt)
-	if err != nil {
-		return false, fmt.Errorf("save product: %w", err)
-	}
-
-	tag, err := tx.Exec(ctx, `
-		INSERT INTO events (event_id, type, work_order_id, station, serial, occurred_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT DO NOTHING`,
-		e.ID, e.Type, e.WorkOrderID, e.Station, e.Serial, e.OccurredAt)
-	if err != nil {
-		return false, fmt.Errorf("save event: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return false, nil // We already have this event.
-	}
-
-	tag, err = tx.Exec(ctx, `
-		UPDATE products SET station = $3, state = $4, updated_at = $5
-		WHERE serial = $1 AND work_order_id = $2`,
-		e.Serial, e.WorkOrderID, e.Station, state, e.OccurredAt)
-	if err != nil {
-		return false, fmt.Errorf("update product: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return false, fmt.Errorf("%w: product %s belongs to another work order", ErrRejected, e.Serial)
-	}
-	return true, nil
 }
 
 // isBadData reports whether PostgreSQL refused the values themselves:

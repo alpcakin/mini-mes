@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+// The warehouse system (WMS) knows which cell lots passed the incoming check.
+package wms.v1;
+
+option go_package = "github.com/alpcakin/mini-mes/internal/wms/wmspb;wmspb";
+
+service LotService {
+  // CheckLot tells if a cell lot is approved for production.
+  rpc CheckLot(CheckLotRequest) returns (CheckLotResponse);
+}
+
+message CheckLotRequest {
+  string lot = 1;
+}
+
+message CheckLotResponse {
+  bool approved = 1;
+  // Why the lot is not approved. Empty when it is approved.
+  string reason = 2;
+}

@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: mes
+    folder: Mini MES
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

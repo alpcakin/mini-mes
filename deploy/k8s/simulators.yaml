@@ -1,0 +1,106 @@
+# Simulators of the other factory systems.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: wms-sim }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: wms-sim } }
+  template:
+    metadata:
+      labels: { app: wms-sim }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "9104" }
+    spec:
+      containers:
+        - name: wms-sim
+          image: mini-mes/wms-sim:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 9105 }]
+          readinessProbe:
+            httpGet: { path: /healthz, port: 9104 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: 9104 }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata: { name: wms-sim }
+spec:
+  selector: { app: wms-sim }
+  ports: [{ name: p9105, port: 9105 }, { name: p9104, port: 9104 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: erp-sim }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: erp-sim } }
+  template:
+    metadata:
+      labels: { app: erp-sim }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "8081" }
+    spec:
+      containers:
+        - name: erp-sim
+          image: mini-mes/erp-sim:dev
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: mes-config } }]
+          env:
+            - { name: ORDERS, value: "WO-1:5:2" }
+          ports: [{ containerPort: 8081 }]
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8081 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8081 }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata: { name: erp-sim }
+spec:
+  selector: { app: erp-sim }
+  ports: [{ name: p8081, port: 8081 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: plc-sim }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: plc-sim } }
+  template:
+    metadata:
+      labels: { app: plc-sim }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "0" }
+    spec:
+      containers:
+        - name: plc-sim
+          image: mini-mes/plc-sim:dev
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: mes-config } }]
+          env:
+            - { name: SPEED, value: "10" }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false

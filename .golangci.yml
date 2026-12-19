@@ -1,0 +1,29 @@
+version: "2"
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - revive
+    - unconvert
+  settings:
+    gosec:
+      excludes:
+        - G104 # errcheck already reports unhandled errors.
+    revive:
+      rules:
+        - name: exported
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # The simulators need random numbers, not secure ones.
+      - path: internal/(plc|sim)/
+        text: G404
+      # Tests may ignore errors of setup steps.
+      - path: _test\.go
+        linters: [errcheck, gosec, noctx, bodyclose]
+    paths:
+      - internal/wms/wmspb
