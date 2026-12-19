@@ -16,34 +16,17 @@ spec:
   template:
     metadata: { labels: { app: mosquitto } }
     spec:
-      initContainers:
-        # Mosquitto 2.1 checks the owner of its files, and the ConfigMap
-        # files belong to root. So copy the config into a normal folder and
-        # give it and the data folder to the mosquitto user (1883). The log
-        # shows the owners, in case Mosquitto still refuses a file.
-        - name: config
-          image: eclipse-mosquitto:2.1.4-alpine
-          command:
-            - sh
-            - -c
-            - |
-              set -e
-              cp -L /config-src/mosquitto.conf /mosquitto/config/mosquitto.conf
-              chown -R 1883:1883 /mosquitto/config /mosquitto/data
-              chmod 0600 /mosquitto/config/mosquitto.conf
-              ls -ln /mosquitto/config /mosquitto
-          volumeMounts:
-            - { name: config-src, mountPath: /config-src, readOnly: true }
-            - { name: config, mountPath: /mosquitto/config }
-            - { name: data, mountPath: /mosquitto/data }
+      # Mosquitto runs as its own user (1883), not as root. fsGroup lets it
+      # write its data folder.
+      securityContext:
+        runAsUser: 1883
+        runAsGroup: 1883
+        runAsNonRoot: true
+        fsGroup: 1883
       containers:
         - name: mosquitto
           image: eclipse-mosquitto:2.1.4-alpine
-          # Start as the mosquitto user: no change of user at start, no root.
           securityContext:
-            runAsUser: 1883
-            runAsGroup: 1883
-            runAsNonRoot: true
             allowPrivilegeEscalation: false
           ports: [{ containerPort: 1883 }]
           volumeMounts:
@@ -52,10 +35,8 @@ spec:
           readinessProbe:
             tcpSocket: { port: 1883 }
       volumes:
-        - name: config-src
-          configMap: { name: mosquitto-config }
         - name: config
-          emptyDir: {}
+          configMap: { name: mosquitto-config }
   volumeClaimTemplates:
     - metadata: { name: data }
       spec:

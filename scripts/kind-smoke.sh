@@ -32,46 +32,7 @@ diagnose() {
     kubectl -n mini-mes logs "$pod" --all-containers --previous --tail=15 >&2 2>/dev/null || true
   done
 }
-# Mosquitto 2.1 fails in CI with only "Unable to open config file". This
-# shows the failing system call and its error code.
-diagnose_mosquitto() {
-  kubectl -n mini-mes get pod mosquitto-0 -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null | grep -q true && return
-  local conf='printf "listener 1883\nallow_anonymous true\n" > /tmp/m.conf'
-  echo "--- Mosquitto in plain Docker on this machine:" >&2
-  docker run --rm --entrypoint sh eclipse-mosquitto:2.1.4-alpine -c "$conf; timeout 3 mosquitto -c /tmp/m.conf; echo exit \$?" >&2 2>&1 || true
-  echo "--- Mosquitto in a pod, with strace:" >&2
-  kubectl -n mini-mes apply -f - >&2 <<'YAML' || true
-apiVersion: v1
-kind: Pod
-metadata: { name: mqtrace }
-spec:
-  restartPolicy: Never
-  containers:
-    - name: mqtrace
-      image: eclipse-mosquitto:2.1.4-alpine
-      securityContext: { capabilities: { add: [SYS_PTRACE] } }
-      command:
-        - sh
-        - -c
-        - |
-          grep -E 'Seccomp|NoNewPrivs' /proc/self/status
-          echo "AppArmor: $(cat /proc/self/attr/current 2>/dev/null)"
-          printf 'listener 1883\nallow_anonymous true\n' > /tmp/m.conf
-          apk add -q --no-cache strace >/dev/null 2>&1 || echo "no strace"
-          for conf in /tmp/m.conf /mosquitto/config/mosquitto.conf; do
-            echo "== mosquitto -c $conf"
-            timeout 3 strace -f -e trace=%file mosquitto -c "$conf" 2>&1 | grep -v '\.so' | head -25
-          done
-YAML
-  kubectl -n mini-mes wait --for=jsonpath='{.status.phase}'=Succeeded pod/mqtrace --timeout=180s >&2 || true
-  kubectl -n mini-mes logs mqtrace >&2 || true
-  echo "--- Security modules and kernel messages of this machine:" >&2
-  cat /sys/kernel/security/lsm >&2 2>/dev/null; echo >&2
-  uname -r >&2
-  sudo -n dmesg 2>/dev/null | grep -i -E 'apparmor|landlock|denied|audit' | tail -20 >&2 || true
-}
-
-trap 'diagnose; diagnose_mosquitto' ERR
+trap 'diagnose' ERR
 
 existed=$(kubectl get namespace mini-mes -o name 2>/dev/null || true)
 kubectl apply -k deploy
@@ -105,5 +66,4 @@ done
 echo "Work order WO-1 is not done after 10 minutes." >&2
 curl -fsS localhost:18080/api/work-orders/WO-1 >&2 || true
 diagnose
-diagnose_mosquitto
 exit 1

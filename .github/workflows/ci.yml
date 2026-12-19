@@ -57,4 +57,15 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
+      # The Ubuntu runner has an AppArmor profile for /usr/sbin/mosquitto
+      # that allows only /etc/mosquitto. A real node gives each container
+      # the runtime's own profile, but kind runs its pods unconfined, so the
+      # runner's profile also applies inside the cluster and blocks the
+      # config file. The runner is thrown away after the job.
+      - name: Remove the runner's AppArmor profile for Mosquitto
+        run: |
+          if sudo grep -q '^mosquitto ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+            echo -n mosquitto | sudo tee /sys/kernel/security/apparmor/.remove >/dev/null
+            echo "Removed the AppArmor profile 'mosquitto'."
+          fi
       - run: ./scripts/kind-smoke.sh
